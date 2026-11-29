@@ -284,6 +284,11 @@ export default function App() {
         wsRef.current = await openTaskStream(taskId, {
           afterStep: lastStepRef.current,
           onEvent: (event) => {
+            // A socket we've already left can still have messages queued for
+            // delivery when we close it. Without this, those late events keep
+            // writing into the session now on screen instead of the one they
+            // belong to.
+            if (!live()) return;
             // The feed is working again; a later drop gets its retries back.
             reconnectsRef.current = 0;
             handleWsEvent(event);
