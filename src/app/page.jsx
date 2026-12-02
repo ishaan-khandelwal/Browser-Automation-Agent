@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, X, ShieldCheck, CreditCard, KeyRound, PenLine, CheckCircle2, WifiOff, Copy, Check } from 'lucide-react';
+import { ArrowLeft, X, ShieldCheck, ShieldAlert, CreditCard, KeyRound, PenLine, CheckCircle2, WifiOff, Copy, Check } from 'lucide-react';
 import { createTask, getTask, openTaskStream, cancelTask, approveTask, rejectTask } from './lib/api';
 import { useAuth } from './lib/auth-context';
 
@@ -60,6 +60,10 @@ export default function App() {
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [taskError, setTaskError] = useState(null);
+  // Set when the server refused to start the task at all (a start URL off the
+  // allow-list, a full queue, a rate limit). Nothing ran, so it is not shown
+  // as a failed run.
+  const [launchError, setLaunchError] = useState(null);
   // Set when the person ended the run themselves: { status, reason }.
   const [stopped, setStopped] = useState(null);
   const [finalAnswer, setFinalAnswer] = useState(null);
@@ -327,6 +331,7 @@ export default function App() {
     setStatus(initial);
     setSelectedStep(null);
     setTaskError(null);
+    setLaunchError(null);
     setStopped(null);
     setFinalAnswer(null);
     setApproval(null);
@@ -375,7 +380,10 @@ export default function App() {
     } catch (err) {
       setIsRunning(false);
       setStatus(null);
-      setTaskError(err.message || 'Could not start the task');
+      // No id means the server never started it: say so plainly rather than
+      // showing a red "Task failed" for a run that never existed.
+      if (streamTaskRef.current) setTaskError(err.message || 'Could not start the task');
+      else setLaunchError(err.message || 'Could not start the task');
     }
   }, [isRunning, user, connectStream, resetRun]);
 
@@ -450,10 +458,11 @@ export default function App() {
   const headline = useMemo(() => {
     if (isRunning) return status === 'AWAITING_APPROVAL' ? 'Waiting for you' : 'Agent running';
     if (connectionLost) return 'Connection lost';
+    if (launchError) return 'Task not started';
     if (taskError) return 'Task failed';
     if (status && TERMINAL.has(status)) return status === 'COMPLETED' ? 'Task completed' : 'Task stopped';
     return 'Agent';
-  }, [isRunning, connectionLost, taskError, status]);
+  }, [isRunning, connectionLost, launchError, taskError, status]);
 
   const needsYou = approval ? 1 : 0;
   const isQuestion = approval?.proposedAction?.target === 'question';
@@ -525,7 +534,10 @@ export default function App() {
                     <div className="run-header-main">
                       <span className="eyebrow">
                         {currentTaskId ? `Run · ${String(currentTaskId).slice(0, 8)}` : 'No run yet'}
-                        {stats?.steps != null ? ` · ${stats.steps} steps` : ''}
+                        {/* The steps on screen, so this always agrees with the
+                            timeline; a step that failed before it was saved is
+                            counted by the server but has nothing to show. */}
+                        {stats || steps.length > 0 ? ` · ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''}
                         {stats?.durationMs != null ? ` · ${(stats.durationMs / 1000).toFixed(1)}s` : ''}
                       </span>
                       <h1>{headline}</h1>
@@ -560,6 +572,17 @@ export default function App() {
                         <button type="button" className="btn btn-ghost-warn" onClick={() => setActiveView('sessions')}>
                           Open sessions
                         </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {launchError && (
+                    <div className="alert alert-warn" style={{ marginBottom: 16 }} role="status">
+                      <span className="alert-icon"><ShieldAlert size={20} aria-hidden="true" /></span>
+                      <div className="alert-body">
+                        <p className="alert-title" style={{ color: 'var(--warn-text)' }}>This task was not started</p>
+                        <p className="alert-text">{launchError}</p>
+                        <p className="alert-text">Nothing ran. Change the start URL or the task below and try again.</p>
                       </div>
                     </div>
                   )}
@@ -601,6 +624,7 @@ export default function App() {
                         steps={steps}
                         plan={plan}
                         isRunning={isRunning}
+                        status={status}
                         selectedStep={selectedStep}
                         onSelect={setSelectedStep}
                       />

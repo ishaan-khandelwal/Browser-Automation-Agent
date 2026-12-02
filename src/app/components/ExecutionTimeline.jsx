@@ -37,7 +37,19 @@ function shortUrl(url) {
 // How close to the newest step counts as "still watching it".
 const FOLLOW_SLACK_PX = 24;
 
-export default function ExecutionTimeline({ steps = [], plan, isRunning, onSelect, selectedStep }) {
+// What the agent is doing before its first step lands. A step shows up only
+// once it has been checked, and on a slow server that can take a minute, so a
+// bare "Planning" for all of it looked as if the live view had frozen.
+const WAITING_LINE = {
+  SUBMITTED: 'Starting the browser…',
+  PLANNING: 'Reading the page and choosing the first step…',
+  ACTING: 'Carrying out the first step…',
+  VERIFYING: 'Checking that the first step worked…',
+  RECOVERING: 'The first step did not take; trying another way…',
+  AWAITING_APPROVAL: 'Waiting for your decision…',
+};
+
+export default function ExecutionTimeline({ steps = [], plan, isRunning, status, onSelect, selectedStep }) {
   const planRest = Array.isArray(plan) ? plan.slice(steps.length) : [];
   const total = Array.isArray(plan) ? Math.max(plan.length, steps.length) : steps.length;
 
@@ -128,7 +140,7 @@ export default function ExecutionTimeline({ steps = [], plan, isRunning, onSelec
         <div className="panel-body">
           {steps.length === 0 && planRest.length === 0 ? (
             <p className="empty" style={{ padding: '12px 0' }}>
-              {isRunning ? 'Planning the run…' : 'No steps yet.'}
+              {isRunning ? (WAITING_LINE[status] || 'Planning the run…') : 'No steps yet.'}
             </p>
           ) : (
             <ol className="timeline">
